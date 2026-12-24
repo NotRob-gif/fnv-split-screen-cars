@@ -56,4 +56,4 @@ I made this for NVForever 0.9.2 with Tale of Two Wastelands. I haven't tried it 
 - **The Frontier's team** made the cars.
 - **NVForever** is by LootJunkieAzza and its contributors.
 
-Made by Jacob Borton with assistance from Claude.
+**Author:** Jacob Borton | **AI tools:** Claude
