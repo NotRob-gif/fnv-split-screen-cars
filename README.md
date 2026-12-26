@@ -1,8 +1,8 @@
 # Two-seat cars in Fallout: New Vegas split screen
 
-[The Frontier](https://www.nexusmods.com/newvegas/mods/68009) is a huge New Vegas mod with cars you can drive, but only one player can use them. I got them working in [NVForever](https://github.com/LootJunkieAzza/NVForever) split screen, so both players can ride in the same car and either one can drive.
+Either player can drive one of seven vehicles in [NVForever](https://github.com/LootJunkieAzza/NVForever) split screen. I adapted [The Frontier](https://www.nexusmods.com/newvegas/mods/68009) for two game instances that share a world but handle their own input. When the driver leaves, the passenger can take the wheel without respawning the car.
 
-This repo explains how it works and has the new scripts I made for it. **It isn't a mod you can install.** The car models and the original driving scripts belong to The Frontier's team, so they aren't here.
+The two [scripts in this repository](#files) handle the keys, passenger, driver handoff and control locks. The working setup also needs my local changes to The Frontier's driving scripts, models and dashboard textures. Those assets remain with their original authors. This page covers how I made the pieces work together on **NVForever 0.9.2 with Tale of Two Wastelands**.
 
 ## What it does
 
@@ -28,7 +28,7 @@ I used things the game already shares between the copies.
 
 Nobody picks a lock on a car, so the lock level is a free number that both games can see.
 
-The other direction was harder. Player 1's game knows where player 2 is, but it can't see their button presses. Nobody on foot floats in the middle of a car, though, so that works as a signal that can't happen by accident.
+The other direction was harder. Player 1's game knows where player 2 is, but it can't see their button presses. That position gives the host a recognizable signal without a new network message.
 
 ## Riding along
 
@@ -36,24 +36,52 @@ The car's position only reaches player 2's game about ten times a second, so the
 
 ## Player 2 driving
 
-Player 2's own game runs the driving and draws the car around them, so their steering has no lag. Player 1's game puts the real car wherever player 2 goes.
+Player 2's game handles steering locally and draws the car around the driver. Player 1's game moves the shared vehicle to follow player 2. I tested both roles in split screen, including a session where player 2 drove and I rode along.
 
-## Things I learned
+## Vehicle movement and dashboard
 
-- Use `GameGetSecondsPassed`, not `GetSecondsPassed`. NVForever counts the second one in steps of 1/64 of a second, which made the car shake.
-- Don't lock the movement controls while someone is in the car. That hides the compass and health bar. Calling `SetPlayerMovementFlags 0` every frame stops them from walking and keeps the HUD.
-- `GetFormRefs` takes about 50 ms per call here, so keep it out of anything that runs every frame.
+I play-tested the movement, dashboard, fast-travel behavior and CPU changes in my 0.9.2 installation. The timings below identify which measurements came from simulation.
+
+In my first test, the car's wheels could not detect the ground and applying velocity to the vehicle did nothing. Moving the player by repeatedly teleporting them triggered loading screens. I made the driver's body carry the motion instead.
+
+1. The driving script applies velocity to the player and hides the player model. It updates the car's position and angle to follow the driver.
+2. Ground checks at the front, back and sides set the slope of the car. The passenger sees a smoothed copy between network updates.
+3. I converted **14 dashboard images** stored as PNG data under DDS filenames into actual DDS textures. I moved the speedometer up to leave room for the AP and ammo displays.
+
+I kept the compass and health bar visible by clearing movement flags each frame. Disabling the whole movement control group had hidden both. This version leaves out fuel consumption, car damage and companion teleporting.
+
+## Fast travel and controller input
+
+The same A press that confirmed a map destination could also tell the script to enter a parked vehicle. After the game moved the player, the old script tried to pull them back to the car.
+
+| Situation | How I handled it |
+| --- | --- |
+| A player confirms a menu or uses the Pip-Boy | Ignore that press for vehicle entry and exit. |
+| The car is put away or more than 900 units away during entry | Cancel the pending entry. |
+| A driver travels to another area | Move the vehicle to the driver's destination, including across worldspaces. |
+
+I tested on-foot and in-car travel in a script simulator at 30, 60 and 144 FPS. An in-game trip to Freeside's North Gate also brought the car along without a script error.
+
+## Reducing CPU time
+
+I replaced a repeated world search with a cached reference to the second player and a shorter search through active actors. Collision checks now read the hostile list once per pass. In the two-player simulator, average host script time fell from **0.65 to 0.11 ms per frame** and the worst observed frame went from **34 to 1.7 ms**.
+
+The game still slowed down on long drives. I used a separate [MO2 timing launcher and three driving tests](https://github.com/NotRob-gif/nvforever-fixes/blob/main/Performance.md) to compare script cost, actor counts and scenery settings.
+
+## Frame timing
+
+The car shook against the camera because `GetSecondsPassed` advanced in 1/64-second steps. Using `GameGetSecondsPassed` in both scripts gave the movement and camera calculations the same frame time.
 
 ## Files
 
 - [`NFCarMateScript.txt`](NFCarMateScript.txt): the keys, riding, player 2 driving, and handing over the wheel
 - [`NFCarHoldFn.txt`](NFCarHoldFn.txt): stops the player from fighting or crouching in the car
 
-I made this for NVForever 0.9.2 with Tale of Two Wastelands. I haven't tried it on newer versions.
+The fast-travel changes span `NFCarMateScript` and my local overrides of `TFDCController` and `TFDCDrive`. I tested this setup on 0.9.2 only. For player 2 camera distance and the TTW black screen, see [NVForever fixes](https://github.com/NotRob-gif/nvforever-fixes#split-screen-on-an-existing-ttw-save).
 
 ## Credits
 
 - **The Frontier's team** made the cars.
 - **NVForever** is by LootJunkieAzza and its contributors.
 
-**Author:** Jacob Borton | **AI tools:** Claude
+**Author:** Jacob Borton | **AI assistance:** Claude for development and testing, OpenAI Codex for documentation
